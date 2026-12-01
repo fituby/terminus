@@ -1,0 +1,44 @@
+from datetime import date
+
+from .model import should_close, should_suggest_close
+
+
+def percent(score: float) -> str:
+    if score > 0.9:
+        return f'{int(score * 1000 + 0.5) / 10:.1f}%'
+    return f'{int(score * 100 + 0.5)}%'
+
+
+def verdict(found: str, score: float, close: bool, threshold: float, suggest_threshold: float | None = None) -> str:
+    text = f'Found: "{" ".join(found.split())}" — score: {percent(score)}'
+    if should_close(close, score, threshold):
+        return text + ' :ban:'
+    if should_suggest_close(close, score, suggest_threshold, threshold):
+        return text + ' :-1:'
+    return text
+
+
+def explain_reply(username: str, user_id: str, found: str, score: float, close: bool, threshold: float,
+                  lichess_url: str, suggest_threshold: float | None = None) -> str:
+    return f'[{username}]({lichess_url}/@/{user_id}?mod): ' + verdict(found, score, close, threshold,
+                                                                      suggest_threshold)
+
+
+def no_account_reply(username: str) -> str:
+    return f'No Lichess account: {username}'
+
+
+def lichess_unavailable_reply(username: str) -> str:
+    return f"Couldn't check Lichess for {username}, please try again later"
+
+
+def move_failed_note(username: str, error: str) -> str:
+    return f"Couldn't move the message about {username}: {error}"
+
+
+def status_reply(seen: int, evaluated: int, day: date, dry_run: bool, average_seconds: float | None = None) -> str:
+    accounts = 'account' if seen == 1 else 'accounts'
+    text = f'Today ({day.isoformat()} UTC): {seen} {accounts} seen, {evaluated} evaluated'
+    if average_seconds is not None:
+        text += f' (avg {int(average_seconds + 0.5)} s)'
+    return text + ' / dry run' if dry_run else text

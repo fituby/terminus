@@ -1,0 +1,8 @@
+system_prompt.md
+*.env
+!*.env.example
+__pycache__/
+data/
+*.gguf
+llama.cpp/
+deploy/

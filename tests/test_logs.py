@@ -13,12 +13,13 @@ def record(msg, *args, extra=None, exc_info=None):
 
 class JsonFormatterTest(unittest.TestCase):
     def test_fields(self):
-        line = JsonFormatter().format(record('evaluated %s: %.2f', 'bädname', 0.5,
+        line = JsonFormatter('1.2.3').format(record('evaluated %s: %.2f', 'bädname', 0.5,
                                              extra={'username': 'bädname', 'score': 0.5, 'close': True}))
         self.assertNotIn('\n', line)
         entry = json.loads(line)
         self.assertEqual(entry['level'], 'warning')
         self.assertEqual(entry['logger'], 'terminus.test')
+        self.assertEqual(entry['version'], '1.2.3')
         self.assertEqual(entry['msg'], 'evaluated bädname: 0.50')
         self.assertEqual((entry['username'], entry['score'], entry['close']), ('bädname', 0.5, True))
         self.assertRegex(entry['time'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$')

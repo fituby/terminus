@@ -3,6 +3,8 @@ import logging
 import sys
 from datetime import datetime, timezone
 
+from . import __version__
+
 # Attributes every LogRecord has; anything else was passed with `extra=` and becomes a field.
 RESERVED = frozenset(logging.LogRecord('', 0, '', 0, '', None, None).__dict__) | {'message', 'asctime'}
 
@@ -10,7 +12,11 @@ FORMATS = ('json', 'text')
 
 
 class JsonFormatter(logging.Formatter):
-    """One JSON object per line, for Alloy/Loki: time, level, logger, msg, the `extra=` fields, exc."""
+    """One JSON object per line, for Alloy/Loki: time, level, logger, version, msg, the `extra=` fields, exc."""
+
+    def __init__(self, version: str = __version__):
+        super().__init__()
+        self.version = version
 
     def format(self, record: logging.LogRecord) -> str:
         entry = {
@@ -18,6 +24,7 @@ class JsonFormatter(logging.Formatter):
                     .replace('+00:00', 'Z'),
             'level': record.levelname.lower(),
             'logger': record.name,
+            'version': self.version,
             'msg': record.getMessage(),
         }
         if record.threadName not in ('MainThread', None):

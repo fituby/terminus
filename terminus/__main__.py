@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         stream.reconfigure(encoding='utf-8', errors='backslashreplace')
     setup_logging(cfg.log_level, cfg.log_format)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    log.info('terminus %s', __version__, extra={'version': __version__})
+    log.info('terminus %s', __version__)
     log.info('dry run: %s; threshold: %s; prompt sha256: %s', int(cfg.dry_run.get()), cfg.close_threshold,
              prompt_sha256(cfg.system_prompt.get())[:12])
     if cfg.close_threshold < 0.5:

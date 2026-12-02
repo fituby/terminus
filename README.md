@@ -50,7 +50,7 @@ mount secret files without `subPath`, otherwise updates don't reach the pod.
 | `DATA_DIR` | `data`, `/data` in the image | database, model, prompt cache |
 | `LOG_LEVEL` | `INFO` | |
 | `TERMINUS_VERSION` | `dev`, the release version in published images | shown at startup, in `status` and by `--version`; set by the image build |
-| `LOG_FORMAT` | `json` | `json`: one JSON object per line on stderr (`time`, `level`, `logger`, `msg`, plus fields such as `username`, `source`, `score`, `outcome`), for Alloy/Loki; `text` for reading in a terminal |
+| `LOG_FORMAT` | `json` | `json`: one JSON object per line on stderr (`time`, `level`, `logger`, `version`, `msg`, plus fields such as `username`, `source`, `score`, `outcome`), for Alloy/Loki; `text` for reading in a terminal |
 
 ## Deployment
 

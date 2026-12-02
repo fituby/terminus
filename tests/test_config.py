@@ -118,6 +118,13 @@ class ConfigTest(unittest.TestCase):
         self.env['LOG_LEVEL'] = 'loud'
         self.assertRaises(ConfigError, load_config, self.env)
 
+    def test_log_format(self):
+        self.assertEqual(load_config(self.env).log_format, 'json')
+        self.env['LOG_FORMAT'] = 'Text'
+        self.assertEqual(load_config(self.env).log_format, 'text')
+        self.env['LOG_FORMAT'] = 'xml'
+        self.assertRaises(ConfigError, load_config, self.env)
+
 
 class SecretTest(unittest.TestCase):
     def setUp(self):

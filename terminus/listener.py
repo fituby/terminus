@@ -109,7 +109,9 @@ class Listener:
         sighting_id = self.db.add_sighting(source, uid, username, seen_at, message.stream, message.topic,
                                            message.id, rule)
         if sighting_id:
-            log.info('queued %s %s (message %d%s)', source, username, message.id, f', rule {rule}' if rule else '')
+            log.info('queued %s %s (message %d%s)', source, username, message.id, f', rule {rule}' if rule else '',
+                     extra={'source': source, 'username': username, 'user_id': uid, 'message_id': message.id,
+                            'sighting_id': sighting_id, 'rule': rule})
             self.wake.set()
         return sighting_id is not None
 

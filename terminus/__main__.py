@@ -7,6 +7,7 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from . import __version__
 from .config import Config, ConfigError, load_config, merged_environment
 from .cpu import thread_limit
 from .db import Database
@@ -59,6 +60,7 @@ def evaluate_names(evaluator: Evaluator, cfg: Config, names: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='terminus')
     parser.add_argument('--env-file', help='KEY=VALUE file (Docker --env-file format); environment variables win')
+    parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     parser.add_argument('--evaluate', nargs='+', metavar='NAME', help='run the model on these usernames and exit')
     args = parser.parse_args(argv)
 
@@ -72,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         stream.reconfigure(encoding='utf-8', errors='backslashreplace')
     setup_logging(cfg.log_level, cfg.log_format)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    log.info('terminus %s', __version__, extra={'version': __version__})
     log.info('dry run: %s; threshold: %s; prompt sha256: %s', int(cfg.dry_run.get()), cfg.close_threshold,
              prompt_sha256(cfg.system_prompt.get())[:12])
     if cfg.close_threshold < 0.5:

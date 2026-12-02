@@ -51,6 +51,10 @@ class RepliesTest(unittest.TestCase):
                          'Today (2026-11-29 UTC): 5 accounts seen, 5 evaluated (avg 0 s)')
         self.assertEqual(status_reply(1, 1, date(2026, 11, 29), True),
                          'Today (2026-11-29 UTC): 1 account seen, 1 evaluated / dry run')
+        self.assertEqual(status_reply(1, 1, date(2026, 11, 29), True, None, '1.2.3'),
+                         'Today (2026-11-29 UTC): 1 account seen, 1 evaluated / dry run / version 1.2.3')
+        self.assertEqual(status_reply(2, 1, date(2026, 11, 29), False, None, '1.2.3'),
+                         'Today (2026-11-29 UTC): 2 accounts seen, 1 evaluated / version 1.2.3')
 
 
 if __name__ == '__main__':

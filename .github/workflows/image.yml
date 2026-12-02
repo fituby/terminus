@@ -68,3 +68,5 @@ jobs:
           cache-to: type=gha,mode=max
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            TERMINUS_VERSION=${{ steps.meta.outputs.version }}

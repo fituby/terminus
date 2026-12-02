@@ -4,6 +4,7 @@ import time
 from dataclasses import replace
 from datetime import datetime, timezone
 
+from . import __version__
 from .config import Config
 from .db import EXPLAIN, REPLIED, USERNAMES, WATCHER, Database, utc_now
 from .lichess import MISSING, LichessClient, LichessError
@@ -120,7 +121,7 @@ class Listener:
             day = utc_now().date()
             seen, evaluated = self.db.day_counts(day)
             dry_run = self.cfg.dry_run.get() or not self.lichess.can_close
-            self.reply(message, status_reply(seen, evaluated, day, dry_run, self.db.average_seconds(day)))
+            self.reply(message, status_reply(seen, evaluated, day, dry_run, self.db.average_seconds(day), __version__))
             return
         uid = command.user_id
         ev = self.db.get_evaluation(uid)

@@ -36,9 +36,14 @@ def move_failed_note(username: str, error: str) -> str:
     return f"Couldn't move the message about {username}: {error}"
 
 
-def status_reply(seen: int, evaluated: int, day: date, dry_run: bool, average_seconds: float | None = None) -> str:
+def status_reply(seen: int, evaluated: int, day: date, dry_run: bool, average_seconds: float | None = None,
+                 version: str | None = None) -> str:
     accounts = 'account' if seen == 1 else 'accounts'
     text = f'Today ({day.isoformat()} UTC): {seen} {accounts} seen, {evaluated} evaluated'
     if average_seconds is not None:
         text += f' (avg {int(average_seconds + 0.5)} s)'
-    return text + ' / dry run' if dry_run else text
+    if dry_run:
+        text += ' / dry run'
+    if version:
+        text += f' / version {version}'
+    return text

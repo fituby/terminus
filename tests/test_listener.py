@@ -78,22 +78,22 @@ class ListenerTest(unittest.TestCase):
         [(stream, topic, content)] = self.zulip.sent
         self.assertEqual((stream, topic), ('usernames-stream', 'general'))
         today = datetime.now(timezone.utc).date().isoformat()
-        self.assertEqual(content, f'Today ({today} UTC): 1 account seen, 0 evaluated / dry run')
+        self.assertEqual(content, f'Today ({today} UTC): 1 account seen, 0 evaluated / dry run / version dev')
 
     def test_status_with_average(self):
         now = datetime.now(timezone.utc)
         self.db.save_evaluation(Evaluation('a', 'A', 0.1, False, 'x', 'model.gguf', 'f' * 64, now, 70.0))
         self.db.save_evaluation(Evaluation('b', 'B', 0.1, False, 'x', 'model.gguf', 'f' * 64, now, 81.0))
         self.feed('usernames-stream', 'general', '@**Terminus** status')
-        self.assertIn('evaluated (avg 76 s) / dry run', self.zulip.sent[0][2])
+        self.assertIn('evaluated (avg 76 s) / dry run / version dev', self.zulip.sent[0][2])
 
     def test_status_without_dry_run(self):
         self.listener.cfg = replace(self.cfg, dry_run=LiveFlag('DRY_RUN', value=False))
         self.feed('usernames-stream', 'general', '@**Terminus** status')
-        self.assertFalse(self.zulip.sent[0][2].endswith('dry run'))
+        self.assertNotIn('dry run', self.zulip.sent[0][2])
         self.lichess.can_close = False
         self.feed('usernames-stream', 'general', '@**Terminus** status')
-        self.assertTrue(self.zulip.sent[1][2].endswith(' / dry run'))
+        self.assertIn(' / dry run / ', self.zulip.sent[1][2])
 
     def test_commands_in_any_topic_of_both_streams(self):
         self.feed('mod-notify', 'general', '@**Terminus** status')

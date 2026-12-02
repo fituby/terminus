@@ -13,7 +13,7 @@ accounts whose names are clearly inappropriate.
   `Found: "…" — score: 99.2% :ban:` (:ban: = closes, :-1: = suggests a close).
 - **Commands**, in any topic of both streams:
   - `@Terminus explain <username>`: the result for an existing account (`name`, `@name`, `/name` or a profile link);
-  - `@Terminus status`: today's counts and the average time per name.
+  - `@Terminus status`: today's counts, the average time per name and the running version.
 - **Dry run** (the default): nothing is closed or moved; Watcher messages that would be closed get :ban:.
 
 A score counts only when the model also answered "close". Each username is evaluated once; results and queued jobs
@@ -49,6 +49,7 @@ mount secret files without `subPath`, otherwise updates don't reach the pod.
 | `LICHESS_URL` | `https://lichess.org` | |
 | `DATA_DIR` | `data`, `/data` in the image | database, model, prompt cache |
 | `LOG_LEVEL` | `INFO` | |
+| `TERMINUS_VERSION` | `dev`, the release version in published images | shown at startup, in `status` and by `--version`; set by the image build |
 | `LOG_FORMAT` | `json` | `json`: one JSON object per line on stderr (`time`, `level`, `logger`, `msg`, plus fields such as `username`, `source`, `score`, `outcome`), for Alloy/Loki; `text` for reading in a terminal |
 
 ## Deployment

@@ -24,6 +24,12 @@ MAX_ATTEMPTS = 6
 IDLE_WAIT = 30
 
 
+def fields(s: Sighting, **more) -> dict:
+    """Structured log fields for a job (see logs.JsonFormatter)."""
+    return {'source': s.source, 'username': s.username, 'user_id': s.user_id, 'message_id': s.message_id,
+            'sighting_id': s.id, **more}
+
+
 class Worker:
     def __init__(self, cfg: Config, db: Database, evaluator: Evaluator, zulip: ZulipClient, lichess: LichessClient,
                  wake: threading.Event, sleep=time.sleep):
@@ -64,13 +70,15 @@ class Worker:
             attempts = self.db.add_attempt(s.id)
             limit = MAX_MODEL_ATTEMPTS if isinstance(e, ModelError) else MAX_ATTEMPTS
             if attempts >= limit:
-                log.error('%s %s: giving up after %d attempts: %s', s.source, s.username, attempts, e)
+                log.error('%s %s: giving up after %d attempts: %s', s.source, s.username, attempts, e,
+                          extra=fields(s, attempt=attempts, error=str(e)))
                 self.db.finish(s.id, MODEL_ERROR if isinstance(e, ModelError) else FAILED)
                 if s.source == EXPLAIN:
                     self.remove_working_reaction(s)
                 return
             wait = min(600, 30 * 2 ** (attempts - 1))
-            log.warning('%s %s: attempt %d failed (%s); retrying in %d s', s.source, s.username, attempts, e, wait)
+            log.warning('%s %s: attempt %d failed (%s); retrying in %d s', s.source, s.username, attempts, e, wait,
+                        extra=fields(s, attempt=attempts, error=str(e), retry_in=wait))
             self.sleep(wait)
 
     def remove_working_reaction(self, s: Sighting) -> None:
@@ -89,7 +97,7 @@ class Worker:
                         evaluated_at=utc_now(), seconds=answer.seconds)
         self.db.save_evaluation(ev)
         log.info('evaluated %s: close=%s score=%.4f (%.0f s)', s.username, str(ev.close).lower(), ev.score,
-                 ev.seconds)
+                 ev.seconds, extra=fields(s, close=ev.close, score=ev.score, seconds=ev.seconds))
         return ev
 
     def dry_run(self) -> bool:
@@ -168,4 +176,5 @@ class Worker:
                reply_message_id: int | None = None) -> None:
         self.db.finish(s.id, outcome, closed=closed, reply_message_id=reply_message_id)
         log.info('%s %s: %s (close=%s, score %s, message %d)', s.source, s.username, outcome,
-                 str(ev.close).lower(), percent(ev.score), s.message_id)
+                 str(ev.close).lower(), percent(ev.score), s.message_id,
+                 extra=fields(s, outcome=outcome, close=ev.close, score=ev.score, closed=closed))

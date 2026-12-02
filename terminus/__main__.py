@@ -12,6 +12,7 @@ from .cpu import thread_limit
 from .db import Database
 from .lichess import LichessClient
 from .listener import Listener
+from .logs import setup_logging
 from .llama import Evaluator, LlamaServer
 from .model import ModelError, prompt_sha256
 from .modelfile import ModelFileError, ensure_model
@@ -69,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
 
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding='utf-8', errors='backslashreplace')
-    logging.basicConfig(level=cfg.log_level, format='%(asctime)s %(levelname)s %(message)s')
+    setup_logging(cfg.log_level, cfg.log_format)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     log.info('dry run: %s; threshold: %s; prompt sha256: %s', int(cfg.dry_run.get()), cfg.close_threshold,
              prompt_sha256(cfg.system_prompt.get())[:12])

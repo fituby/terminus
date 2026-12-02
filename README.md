@@ -49,6 +49,7 @@ mount secret files without `subPath`, otherwise updates don't reach the pod.
 | `LICHESS_URL` | `https://lichess.org` | |
 | `DATA_DIR` | `data`, `/data` in the image | database, model, prompt cache |
 | `LOG_LEVEL` | `INFO` | |
+| `LOG_FORMAT` | `json` | `json`: one JSON object per line on stderr (`time`, `level`, `logger`, `msg`, plus fields such as `username`, `source`, `score`, `outcome`), for Alloy/Loki; `text` for reading in a terminal |
 
 ## Deployment
 

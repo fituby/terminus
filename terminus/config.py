@@ -108,6 +108,7 @@ class Config:
     llama_extra_args: tuple[str, ...]
     data_dir: Path
     log_level: str
+    log_format: str
 
     @property
     def db_path(self) -> Path:
@@ -140,6 +141,7 @@ DEFAULTS = {
     'LLAMA_CTX_PER_SLOT': '4096',
     'DATA_DIR': 'data',
     'LOG_LEVEL': 'INFO',
+    'LOG_FORMAT': 'json',
 }
 
 TRUE_WORDS = {'1', 'true', 'yes', 'on'}
@@ -226,6 +228,9 @@ def load_config(env: Mapping[str, str]) -> Config:
     log_level = get('LOG_LEVEL').upper()
     if not isinstance(logging.getLevelName(log_level), int):
         errors.append(f'LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, got {get("LOG_LEVEL")!r}')
+    log_format = get('LOG_FORMAT').lower()
+    if log_format not in ('json', 'text'):
+        errors.append(f'LOG_FORMAT must be json or text, got {get("LOG_FORMAT")!r}')
 
     try:
         extra_args = tuple(shlex.split(get('LLAMA_EXTRA_ARGS')))
@@ -288,4 +293,5 @@ def load_config(env: Mapping[str, str]) -> Config:
         llama_extra_args=extra_args,
         data_dir=data_dir,
         log_level=log_level,
+        log_format=log_format,
     )

@@ -11,9 +11,17 @@ accounts whose names are clearly inappropriate.
   - Score ≥ `SUGGEST_CLOSE_THRESHOLD`: only reacts with :ban: and leaves the decision to moderators.
 - **New `/username` topics** in `USERNAMES_STREAM`: replies with the result, e.g.
   `Found: "…" — score: 99.2% :ban:` (:ban: = closes, :-1: = suggests a close).
+- **Suspicious signups** (optional, lowest priority): new accounts that Lichess flags with `suspIp` in its mod event
+  stream are evaluated too.
+  - Score ≥ `CLOSE_THRESHOLD`: closes the account, adds the mod note and posts the result in `CLOSED_TOPIC`; in dry
+    run it only posts the result with :ban: in `SUSP_SIGNUPS_TOPIC` (both in `WATCHER_STREAM`).
+  - Score ≥ `SUGGEST_CLOSE_THRESHOLD`: posts the result with :-1: in `SUSP_SIGNUPS_TOPIC`.
+  - If Watcher reports the name before the evaluation is finished, its message is handled as usual and nothing is
+    posted for the signup. Each name is queued once, even if the stream repeats it. When
+    more than `SUSP_SIGNUPS_MAX_QUEUE` signups wait, the oldest are skipped.
 - **Commands**, in any topic of both streams:
   - `@Terminus explain <username>`: the result for an existing account (`name`, `@name`, `/name` or a profile link);
-  - `@Terminus status`: today's counts, the average time per name and the running version.
+  - `@Terminus status`: counts for the last 24 hours, the average time per name and the running version.
 - **Dry run** (the default): nothing is closed or moved; Watcher messages that would be closed get :ban:.
 
 A score counts only when the model also answered "close". Each username is evaluated once; results and queued jobs
@@ -42,6 +50,9 @@ mount secret files without `subPath`, otherwise updates don't reach the pod.
 | `DRY_RUN` | `1` | `0` closes accounts. Or `DRY_RUN_FILE`: a file with `1` or `0`, re-read before each job; missing or unreadable counts as `1` |
 | `CLOSE_THRESHOLD` | `0.98` | |
 | `SUGGEST_CLOSE_THRESHOLD` | off | used only below `CLOSE_THRESHOLD` and without dry run |
+| `SUSP_SIGNUPS` | `0` | `1` reads the Lichess mod event stream; needs a `LICHESS_TOKEN` of an account with the Admin permission. Or `SUSP_SIGNUPS_FILE`: a file with `1` or `0`, re-read while running; missing or unreadable counts as `0` |
+| `SUSP_SIGNUPS_TOPIC` | | required with `SUSP_SIGNUPS`: where dry-run and suggested signups are posted in `WATCHER_STREAM` |
+| `SUSP_SIGNUPS_MAX_QUEUE` | `200` | waiting signups; above this the oldest are skipped |
 | `LLAMA_SLOTS` | `1` | parallel requests; more don't help on CPU and cost ~0.6 GB each |
 | `LLAMA_THREADS` | the CPU limit, at most the physical cores | more threads than physical cores (hyperthreads) don't help and usually slow it down |
 | `LLAMA_SERVER_URL` | | use a running llama-server instead of starting `LLAMA_SERVER_BIN` (`llama-server`) |

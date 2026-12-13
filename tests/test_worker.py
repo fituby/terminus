@@ -16,6 +16,7 @@ from tests.helpers import make_config
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
 TOPIC = 'Watcher: Ru'
+SIGNUPS_TOPIC = 'Suspicious signups'
 
 
 class WorkerTest(unittest.TestCase):
@@ -32,10 +33,11 @@ class WorkerTest(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
-    def make_worker(self, dry_run=True, can_close=True, suggest_close_threshold=None):
+    def make_worker(self, dry_run=True, can_close=True, suggest_close_threshold=None, susp_signups=True):
         self.lichess.can_close = can_close
         cfg = replace(self.cfg, dry_run=LiveFlag('DRY_RUN', value=dry_run),
-                      suggest_close_threshold=suggest_close_threshold)
+                      suggest_close_threshold=suggest_close_threshold,
+                      susp_signups=LiveFlag('SUSP_SIGNUPS', value=susp_signups), susp_signups_topic=SIGNUPS_TOPIC)
         self.worker = Worker(cfg, self.db, self.evaluator, self.zulip, self.lichess, threading.Event(),
                              sleep=self.sleeps.append)
         return self.worker
@@ -302,6 +304,154 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.outcome()[1], db.FAILED)
         self.assertEqual(len(self.sleeps), 5)
         self.assertEqual(self.evaluator.calls, ['BadName'])
+
+
+    def signup(self, username):
+        return self.db.add_signup(username.lower(), username, NOW)
+
+    def test_signup_switched_off_is_skipped_without_the_model(self):
+        self.make_worker(susp_signups=False)
+        self.signup('BadName')
+        self.run_pending()
+        self.assertEqual(self.outcome(), (db.DONE, db.SWITCHED_OFF, False))
+        self.assertEqual(self.evaluator.calls, [])
+
+    def test_signup_seen_by_watcher_is_left_to_watcher(self):
+        self.make_worker(dry_run=False)
+        self.lichess.accounts['badname'] = OPEN
+        self.signup('BadName')
+        self.watcher_sighting('BadName')
+        self.run_pending()
+        self.assertEqual(self.outcome(2), (db.DONE, db.CLOSED, True))
+        self.assertEqual(self.outcome(1), (db.DONE, db.SEEN_BY_WATCHER, False))
+        self.assertEqual(self.evaluator.calls, ['BadName'])
+        self.assertEqual(self.zulip.sent, [])
+
+    def test_watcher_message_during_the_signup_evaluation_takes_over(self):
+        for dry_run in (False, True):
+            with self.subTest(dry_run=dry_run):
+                self.db = Database(':memory:')
+                self.zulip = FakeZulip()
+                self.lichess = FakeLichess()
+                self.make_worker(dry_run=dry_run)
+                self.lichess.accounts['badname'] = OPEN
+                evaluate = self.evaluator.evaluate
+
+                def evaluate_while_watcher_posts(username):
+                    self.watcher_sighting(username)
+                    return evaluate(username)
+
+                self.evaluator.evaluate = evaluate_while_watcher_posts
+                self.signup('BadName')
+                self.worker.process(self.db.next_pending())
+                del self.evaluator.evaluate
+                self.assertEqual(self.outcome(1)[1], db.SEEN_BY_WATCHER)
+                self.assertEqual((self.zulip.sent, self.lichess.closed), ([], []))
+                self.run_pending()
+                self.assertEqual(self.outcome(2)[1], db.DRY_RUN_BAN if dry_run else db.CLOSED)
+                self.assertEqual(self.zulip.sent, [])
+                if dry_run:
+                    self.assertEqual(self.zulip.reactions, [(500, 'ban')])
+                else:
+                    self.assertEqual(self.lichess.closed, ['badname'])
+                    self.assertEqual(self.zulip.moves, [(500, 'Terminus: closed accounts')])
+        self.assertEqual(self.evaluator.calls, ['BadName', 'BadName'])
+
+    def test_signup_also_in_usernames_stream_is_still_closed(self):
+        self.make_worker(dry_run=False)
+        self.lichess.accounts['badname'] = OPEN
+        self.signup('BadName')
+        self.db.add_sighting(db.USERNAMES, 'badname', 'BadName', NOW, 'usernames-stream', '/BadName', 77)
+        self.run_pending()
+        self.assertEqual(self.outcome(1), (db.DONE, db.CLOSED, True))
+        self.assertEqual(self.outcome(2)[1], db.REPLIED)
+        self.assertEqual(self.lichess.closed, ['badname'])
+        self.assertEqual([(stream, topic) for stream, topic, _ in self.zulip.sent],
+                         [('usernames-stream', '/BadName'), ('mod-notify', 'Terminus: closed accounts')])
+        self.assertEqual(self.evaluator.calls, ['BadName'])
+
+    def test_signup_below_threshold_posts_nothing(self):
+        self.make_worker(dry_run=False)
+        self.signup('Harmless')
+        self.run_pending()
+        self.assertEqual(self.outcome(), (db.DONE, db.BELOW_THRESHOLD, False))
+        self.assertEqual((self.zulip.sent, self.lichess.lookups), ([], []))
+
+    def test_signup_is_closed_and_posted(self):
+        self.make_worker(dry_run=False)
+        self.lichess.accounts['badname'] = OPEN
+        self.signup('BadName')
+        self.run_pending()
+        self.assertEqual(self.outcome(), (db.DONE, db.CLOSED, True))
+        self.assertEqual(self.lichess.closed, ['badname'])
+        self.assertEqual(self.lichess.notes, [('badname', 'Closed for username')])
+        self.assertEqual(self.zulip.sent, [('mod-notify', 'Terminus: closed accounts',
+                                            '[BadName](https://lichess.org/@/badname?mod): '
+                                            'Found: "bad word" — score: 99.0%')])
+        self.assertEqual(self.db.get_sighting(1).message_id, None)
+
+    def test_signup_in_dry_run_is_posted_but_not_closed(self):
+        self.make_worker(dry_run=True)
+        self.lichess.accounts['badname'] = OPEN
+        self.signup('BadName')
+        self.run_pending()
+        self.assertEqual(self.outcome(), (db.DONE, db.DRY_RUN_BAN, False))
+        self.assertEqual(self.lichess.closed, [])
+        self.assertEqual(self.zulip.sent, [('mod-notify', SIGNUPS_TOPIC,
+                                            '[BadName](https://lichess.org/@/badname?mod): '
+                                            'Found: "bad word" — score: 99.0% :ban:')])
+
+    def test_signup_in_suggest_band_is_posted_with_thumbs_down(self):
+        for dry_run in (False, True):
+            with self.subTest(dry_run=dry_run):
+                self.db = Database(':memory:')
+                self.zulip.sent.clear()
+                self.make_worker(dry_run=dry_run, suggest_close_threshold=0.9)
+                self.lichess.accounts['borderline'] = OPEN
+                self.signup('Borderline')
+                self.run_pending()
+                self.assertEqual(self.outcome(), (db.DONE, db.CLOSE_SUGGESTED, False))
+                self.assertEqual(self.zulip.sent, [('mod-notify', SIGNUPS_TOPIC,
+                                                    '[Borderline](https://lichess.org/@/borderline?mod): '
+                                                    'Found: "maybe" — score: 97.5% :-1:')])
+        self.assertEqual(self.lichess.closed, [])
+
+    def test_signup_already_closed_or_missing_posts_nothing(self):
+        self.make_worker(dry_run=False)
+        self.lichess.accounts['badname'] = CLOSED
+        self.signup('BadName')
+        self.signup('Gone')
+        self.evaluator.answers['Gone'] = (True, 0.99, 'bad word')
+        self.run_pending()
+        self.assertEqual(self.outcome(1)[1], db.ALREADY_CLOSED)
+        self.assertEqual(self.outcome(2)[1], db.NO_ACCOUNT)
+        self.assertEqual(self.zulip.sent, [])
+
+    def test_signup_closed_even_if_the_post_fails(self):
+        self.make_worker(dry_run=False)
+        self.lichess.accounts['badname'] = OPEN
+        self.zulip.fail_send = True
+        self.signup('BadName')
+        self.run_pending()
+        self.assertEqual(self.outcome(), (db.DONE, db.CLOSED, True))
+        self.assertIsNone(self.db.conn.execute('SELECT reply_message_id FROM sightings WHERE id = 1').fetchone()[0])
+
+    def test_signup_gives_up_after_two_attempts_without_waiting(self):
+        self.make_worker(dry_run=True)
+        self.lichess.fail = True
+        self.signup('BadName')
+        self.run_pending()
+        self.assertEqual(self.outcome(), (db.DONE, db.FAILED, False))
+        self.assertEqual(self.db.get_sighting(1).attempts, 2)
+        self.assertEqual(self.sleeps, [])
+
+    def test_signups_wait_for_everything_else(self):
+        self.make_worker()
+        self.signup('Harmless')
+        self.db.add_sighting(db.USERNAMES, 'other', 'Other', NOW, 'usernames-stream', '/Other', 77)
+        self.watcher_sighting('Confident')
+        self.run_pending()
+        self.assertEqual(self.evaluator.calls, ['Confident', 'Other', 'Harmless'])
 
 
 if __name__ == '__main__':

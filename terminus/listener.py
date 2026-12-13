@@ -2,7 +2,7 @@ import logging
 import threading
 import time
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import __version__
 from .config import Config
@@ -19,6 +19,7 @@ log = logging.getLogger('terminus.listener')
 
 CATCH_UP_PAGE = 1000
 CATCH_UP_LIMIT = 5000
+STATUS_PERIOD = timedelta(hours=24)
 
 
 class Listener:
@@ -118,10 +119,14 @@ class Listener:
 
     def command(self, command: Command, message: Message, seen_at: datetime) -> None:
         if command.kind == 'status':
-            day = utc_now().date()
-            seen, evaluated = self.db.day_counts(day)
+            start = utc_now() - STATUS_PERIOD
+            seen, evaluated = self.db.counts(start)
             dry_run = self.cfg.dry_run.get() or not self.lichess.can_close
-            self.reply(message, status_reply(seen, evaluated, day, dry_run, self.db.average_seconds(day), __version__))
+            signups = None
+            if self.cfg.susp_signups is not None:
+                signups = (*self.db.counts(start, signups=True), self.cfg.susp_signups.get())
+            self.reply(message, status_reply(seen, evaluated, dry_run, self.db.average_seconds(start), __version__,
+                                             signups))
             return
         uid = command.user_id
         ev = self.db.get_evaluation(uid)

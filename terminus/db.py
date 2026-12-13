@@ -1,12 +1,13 @@
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 EXPLAIN = 'explain'
 WATCHER = 'watcher'
 USERNAMES = 'usernames'
-PRIORITY = {EXPLAIN: 0, WATCHER: 1, USERNAMES: 2}
+SIGNUP = 'signup'
+PRIORITY = {EXPLAIN: 0, WATCHER: 1, USERNAMES: 2, SIGNUP: 3}
 
 PENDING = 'pending'
 DONE = 'done'
@@ -22,8 +23,48 @@ REPLIED = 'replied'
 MODEL_ERROR = 'model_error'
 NO_ACCOUNT = 'no_account'
 FAILED = 'failed'
+QUEUE_FULL = 'queue_full'
+SWITCHED_OFF = 'switched_off'
+SEEN_BY_WATCHER = 'seen_by_watcher'
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+
+def sightings_table(name: str) -> str:
+    return f'''
+CREATE TABLE {name} (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('{EXPLAIN}', '{WATCHER}', '{USERNAMES}', '{SIGNUP}')),
+    priority INTEGER NOT NULL,
+    seen_at TEXT NOT NULL,
+    stream TEXT,
+    topic TEXT,
+    message_id INTEGER,
+    rule TEXT,
+    state TEXT NOT NULL DEFAULT '{PENDING}' CHECK (state IN ('{PENDING}', '{DONE}')),
+    outcome TEXT,
+    closed INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    finished_at TEXT,
+    reply_message_id INTEGER,
+    UNIQUE (source, message_id)
+);'''
+
+
+SIGHTINGS_COLUMNS = ('id, user_id, username, source, priority, seen_at, stream, topic, message_id, rule, state, '
+                     'outcome, closed, attempts, finished_at, reply_message_id')
+
+SIGHTINGS_INDEXES = '''
+CREATE INDEX sightings_queue ON sightings (state, priority, id);
+CREATE INDEX sightings_seen_at ON sightings (seen_at);
+CREATE INDEX sightings_user ON sightings (user_id);
+'''
+
+EVALUATIONS_INDEXES = '''
+CREATE INDEX evaluations_evaluated_at ON evaluations (evaluated_at);
+'''
 
 SCHEMA = f'''
 CREATE TABLE evaluations (
@@ -37,27 +78,9 @@ CREATE TABLE evaluations (
     evaluated_at TEXT NOT NULL,
     seconds REAL NOT NULL
 );
-CREATE TABLE sightings (
-    id INTEGER PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    username TEXT NOT NULL,
-    source TEXT NOT NULL CHECK (source IN ('{EXPLAIN}', '{WATCHER}', '{USERNAMES}')),
-    priority INTEGER NOT NULL,
-    seen_at TEXT NOT NULL,
-    stream TEXT NOT NULL,
-    topic TEXT NOT NULL,
-    message_id INTEGER NOT NULL,
-    rule TEXT,
-    state TEXT NOT NULL DEFAULT '{PENDING}' CHECK (state IN ('{PENDING}', '{DONE}')),
-    outcome TEXT,
-    closed INTEGER NOT NULL DEFAULT 0,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    finished_at TEXT,
-    reply_message_id INTEGER,
-    UNIQUE (source, message_id)
-);
-CREATE INDEX sightings_queue ON sightings (state, priority, id);
-CREATE INDEX sightings_seen_at ON sightings (seen_at);
+{EVALUATIONS_INDEXES}
+{sightings_table('sightings')}
+{SIGHTINGS_INDEXES}
 CREATE TABLE settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -85,9 +108,9 @@ class Sighting:
     username: str
     source: str
     seen_at: datetime
-    stream: str
-    topic: str
-    message_id: int
+    stream: str | None
+    topic: str | None
+    message_id: int | None
     rule: str | None
     state: str
     outcome: str | None
@@ -101,6 +124,10 @@ def utc_now() -> datetime:
 
 def to_text(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def end_text(end: datetime | None) -> str:
+    return '9999-12-31 23:59:59' if end is None else to_text(end)
 
 
 def from_text(text: str) -> datetime:
@@ -124,9 +151,20 @@ class Database:
         version = self.conn.execute('PRAGMA user_version').fetchone()[0]
         if version == SCHEMA_VERSION:
             return
-        if version != 0:
+        if version > SCHEMA_VERSION:
             raise RuntimeError(f'database schema version {version} is newer than this program ({SCHEMA_VERSION})')
-        self.conn.executescript(f'BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;')
+        if version == 0:
+            self.conn.executescript(f'BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;')
+            return
+        self.conn.executescript(f'''BEGIN;
+{sightings_table('sightings_new')}
+INSERT INTO sightings_new ({SIGHTINGS_COLUMNS}) SELECT {SIGHTINGS_COLUMNS} FROM sightings;
+DROP TABLE sightings;
+ALTER TABLE sightings_new RENAME TO sightings;
+{SIGHTINGS_INDEXES}
+{EVALUATIONS_INDEXES}
+PRAGMA user_version = {SCHEMA_VERSION};
+COMMIT;''')
 
     def add_sighting(self, source: str, user_id: str, username: str, seen_at: datetime, stream: str, topic: str,
                      message_id: int, rule: str | None = None) -> int | None:
@@ -135,6 +173,24 @@ class Database:
             'message_id, rule) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             (user_id, username, source, PRIORITY[source], to_text(seen_at), stream, topic, message_id, rule))
         return cur.lastrowid if cur.rowcount else None
+
+    def add_signup(self, user_id: str, username: str, seen_at: datetime) -> int | None:
+        cur = self.conn.execute(
+            'INSERT INTO sightings (user_id, username, source, priority, seen_at) SELECT ?, ?, ?, ?, ? '
+            'WHERE NOT EXISTS (SELECT 1 FROM sightings WHERE user_id = ? AND source = ?)',
+            (user_id, username, SIGNUP, PRIORITY[SIGNUP], to_text(seen_at), user_id, SIGNUP))
+        return cur.lastrowid if cur.rowcount else None
+
+    def trim_signups(self, keep: int, now: datetime | None = None) -> int:
+        cur = self.conn.execute(
+            'UPDATE sightings SET state = ?, outcome = ?, finished_at = ? WHERE id IN ('
+            'SELECT id FROM sightings WHERE state = ? AND source = ? ORDER BY id DESC LIMIT -1 OFFSET ?)',
+            (DONE, QUEUE_FULL, to_text(now or utc_now()), PENDING, SIGNUP, keep))
+        return cur.rowcount
+
+    def seen_by_watcher(self, user_id: str) -> bool:
+        return self.conn.execute('SELECT 1 FROM sightings WHERE user_id = ? AND source = ? LIMIT 1',
+                                 (user_id, WATCHER)).fetchone() is not None
 
     def next_pending(self) -> Sighting | None:
         row = self.conn.execute(
@@ -172,19 +228,18 @@ class Database:
             (ev.user_id, ev.username, ev.score, int(ev.close), ev.found, ev.model, ev.prompt_sha256,
              to_text(ev.evaluated_at), ev.seconds))
 
-    def day_counts(self, day: date) -> tuple[int, int]:
-        start = datetime.combine(day, time(), timezone.utc)
+    def counts(self, start: datetime, end: datetime | None = None, signups: bool = False) -> tuple[int, int]:
         row = self.conn.execute(
             'SELECT COUNT(DISTINCT s.user_id), COUNT(DISTINCT e.user_id) FROM sightings s '
-            'LEFT JOIN evaluations e ON e.user_id = s.user_id WHERE s.seen_at >= ? AND s.seen_at < ?',
-            (to_text(start), to_text(start + timedelta(days=1)))).fetchone()
+            'LEFT JOIN evaluations e ON e.user_id = s.user_id '
+            f'WHERE s.seen_at >= ? AND s.seen_at < ? AND s.source {"=" if signups else "!="} ?',
+            (to_text(start), end_text(end), SIGNUP)).fetchone()
         return row[0], row[1]
 
-    def average_seconds(self, day: date) -> float | None:
-        start = datetime.combine(day, time(), timezone.utc)
+    def average_seconds(self, start: datetime, end: datetime | None = None) -> float | None:
         row = self.conn.execute(
             'SELECT AVG(seconds) FROM evaluations WHERE evaluated_at >= ? AND evaluated_at < ?',
-            (to_text(start), to_text(start + timedelta(days=1)))).fetchone()
+            (to_text(start), end_text(end))).fetchone()
         return row[0]
 
     def get_setting(self, key: str) -> str | None:

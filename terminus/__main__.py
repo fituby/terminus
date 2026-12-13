@@ -17,6 +17,7 @@ from .logs import setup_logging
 from .llama import Evaluator, LlamaServer
 from .model import ModelError, prompt_sha256
 from .modelfile import ModelFileError, ensure_model
+from .modstream import ModStream
 from .replies import verdict
 from .worker import Worker
 from .zulip import ZulipClient, ZulipError
@@ -84,6 +85,11 @@ def main(argv: list[str] | None = None) -> int:
         log.info('suggest close threshold: %s (only when not in dry run)', cfg.suggest_close_threshold)
     else:
         log.info('suggest close: off')
+    if cfg.susp_signups is None:
+        log.info('suspicious signups: not configured')
+    else:
+        log.info('suspicious signups: %s; topic: %s; max queue: %d', 'on' if cfg.susp_signups.get() else 'off',
+                 cfg.susp_signups_topic, cfg.susp_signups_max_queue)
 
     db = Database(cfg.db_path)
     evaluator = None
@@ -110,6 +116,9 @@ def main(argv: list[str] | None = None) -> int:
         wake = threading.Event()
         listener = Listener(cfg, Database(cfg.db_path), zulip, lichess, me, wake)
         threading.Thread(target=listener.run, args=(stop,), name='listener', daemon=True).start()
+        if cfg.susp_signups is not None:
+            mod_stream = ModStream(cfg, Database(cfg.db_path), wake)
+            threading.Thread(target=mod_stream.run, args=(stop,), name='modstream', daemon=True).start()
         evaluator.warm_up()
         Worker(cfg, db, evaluator, zulip, lichess, wake).run(stop)
         return 0

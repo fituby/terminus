@@ -1,5 +1,4 @@
 import unittest
-from datetime import date
 
 from terminus.replies import explain_reply, move_failed_note, no_account_reply, percent, status_reply, verdict
 
@@ -43,18 +42,24 @@ class RepliesTest(unittest.TestCase):
     def test_other_texts(self):
         self.assertEqual(no_account_reply('Nobody'), 'No Lichess account: Nobody')
         self.assertEqual(move_failed_note('BadName', 'too old'), "Couldn't move the message about BadName: too old")
-        self.assertEqual(status_reply(5, 4, date(2026, 11, 29), False),
-                         'Today (2026-11-29 UTC): 5 accounts seen, 4 evaluated')
-        self.assertEqual(status_reply(5, 5, date(2026, 11, 29), True, 73.6),
-                         'Today (2026-11-29 UTC): 5 accounts seen, 5 evaluated (avg 74 s) / dry run')
-        self.assertEqual(status_reply(5, 5, date(2026, 11, 29), False, 0.4),
-                         'Today (2026-11-29 UTC): 5 accounts seen, 5 evaluated (avg 0 s)')
-        self.assertEqual(status_reply(1, 1, date(2026, 11, 29), True),
-                         'Today (2026-11-29 UTC): 1 account seen, 1 evaluated / dry run')
-        self.assertEqual(status_reply(1, 1, date(2026, 11, 29), True, None, '1.2.3'),
-                         'Today (2026-11-29 UTC): 1 account seen, 1 evaluated / dry run / version 1.2.3')
-        self.assertEqual(status_reply(2, 1, date(2026, 11, 29), False, None, '1.2.3'),
-                         'Today (2026-11-29 UTC): 2 accounts seen, 1 evaluated / version 1.2.3')
+        self.assertEqual(status_reply(5, 4, False),
+                         'Last 24 h: 5 accounts seen, 4 evaluated')
+        self.assertEqual(status_reply(5, 5, True, 73.6),
+                         'Last 24 h: 5 accounts seen, 5 evaluated (avg 74 s) / dry run')
+        self.assertEqual(status_reply(5, 5, False, 0.4),
+                         'Last 24 h: 5 accounts seen, 5 evaluated (avg 0 s)')
+        self.assertEqual(status_reply(1, 1, True),
+                         'Last 24 h: 1 account seen, 1 evaluated / dry run')
+        self.assertEqual(status_reply(1, 1, True, None, '1.2.3'),
+                         'Last 24 h: 1 account seen, 1 evaluated / dry run / version 1.2.3')
+        self.assertEqual(status_reply(2, 1, False, None, '1.2.3'),
+                         'Last 24 h: 2 accounts seen, 1 evaluated / version 1.2.3')
+        self.assertEqual(status_reply(2, 1, True, 8.2, '1.2.3', (3400, 3100, True)),
+                         'Last 24 h: 2 accounts seen, 1 evaluated (avg 8 s); '
+                         'suspicious signups: 3400 seen, 3100 evaluated / dry run / version 1.2.3')
+        self.assertEqual(status_reply(2, 1, False, None, None, (5, 5, False)),
+                         'Last 24 h: 2 accounts seen, 1 evaluated; '
+                         'suspicious signups (off): 5 seen, 5 evaluated')
 
 
 if __name__ == '__main__':

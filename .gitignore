@@ -6,3 +6,4 @@ data/
 *.gguf
 llama.cpp/
 deploy/
+debug.log

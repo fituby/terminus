@@ -251,6 +251,72 @@ class DryRunTest(unittest.TestCase):
         self.assertRaises(ConfigError, load_config, self.env)
 
 
+
+class SuspSignupsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.tmp = Path(self.tmp_dir.name)
+        self.env = base_env(self.tmp)
+        self.flag_file = self.tmp / 'susp_signups'
+
+    def tearDown(self):
+        self.tmp_dir.cleanup()
+
+    def write(self, text):
+        self.flag_file.write_text(text, encoding='utf-8')
+        self.tick = getattr(self, 'tick', 0) + 1
+        os.utime(self.flag_file, (1_700_000_000 + self.tick, 1_700_000_000 + self.tick))
+
+    def errors(self):
+        with self.assertRaises(ConfigError) as ctx:
+            load_config(self.env)
+        return str(ctx.exception)
+
+    def test_not_configured_by_default(self):
+        cfg = load_config(self.env)
+        self.assertIsNone(cfg.susp_signups)
+        self.assertEqual(cfg.susp_signups_max_queue, 200)
+        self.env['SUSP_SIGNUPS'] = '0'
+        self.assertIsNone(load_config(self.env).susp_signups)
+
+    def test_switched_on_needs_topic_and_token(self):
+        self.env['SUSP_SIGNUPS'] = '1'
+        self.assertIn('SUSP_SIGNUPS_TOPIC is required', self.errors())
+        self.env['SUSP_SIGNUPS_TOPIC'] = 'Suspicious signups'
+        cfg = load_config(self.env)
+        self.assertTrue(cfg.susp_signups.get())
+        self.assertEqual(cfg.susp_signups_topic, 'Suspicious signups')
+        del self.env['LICHESS_TOKEN']
+        self.assertIn('LICHESS_TOKEN or LICHESS_TOKEN_FILE is required with SUSP_SIGNUPS', self.errors())
+
+    def test_file_switches_live_and_is_off_when_missing_or_invalid(self):
+        self.env.update(SUSP_SIGNUPS_FILE=str(self.flag_file), SUSP_SIGNUPS_TOPIC='Suspicious signups')
+        flag = load_config(self.env).susp_signups
+        self.assertFalse(flag.get())
+        self.write('1\n')
+        self.assertTrue(flag.get())
+        self.write('maybe')
+        self.assertFalse(flag.get())
+        self.write('1')
+        self.assertTrue(flag.get())
+        self.write('0')
+        self.assertFalse(flag.get())
+        self.write('1')
+        self.flag_file.unlink()
+        self.assertFalse(flag.get())
+
+    def test_invalid_values(self):
+        self.env.update(SUSP_SIGNUPS='maybe', SUSP_SIGNUPS_TOPIC='Suspicious signups')
+        self.assertIn('SUSP_SIGNUPS must be 1 or 0', self.errors())
+        self.env.update(SUSP_SIGNUPS='1', SUSP_SIGNUPS_FILE=str(self.flag_file))
+        self.assertIn('not both', self.errors())
+        del self.env['SUSP_SIGNUPS']
+        self.env['SUSP_SIGNUPS_MAX_QUEUE'] = '0'
+        self.assertIn('SUSP_SIGNUPS_MAX_QUEUE must be at least 1', self.errors())
+        self.env['SUSP_SIGNUPS_MAX_QUEUE'] = '50'
+        self.assertEqual(load_config(self.env).susp_signups_max_queue, 50)
+
+
 class EnvFileTest(unittest.TestCase):
     def test_docker_format(self):
         with tempfile.TemporaryDirectory() as tmp:

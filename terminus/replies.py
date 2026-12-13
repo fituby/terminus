@@ -1,5 +1,3 @@
-from datetime import date
-
 from .model import should_close, should_suggest_close
 
 
@@ -24,6 +22,10 @@ def explain_reply(username: str, user_id: str, found: str, score: float, close: 
                                                                       suggest_threshold)
 
 
+def closed_reply(username: str, user_id: str, found: str, score: float, lichess_url: str) -> str:
+    return f'[{username}]({lichess_url}/@/{user_id}?mod): ' + verdict(found, score, False, 1.0)
+
+
 def no_account_reply(username: str) -> str:
     return f'No Lichess account: {username}'
 
@@ -36,12 +38,16 @@ def move_failed_note(username: str, error: str) -> str:
     return f"Couldn't move the message about {username}: {error}"
 
 
-def status_reply(seen: int, evaluated: int, day: date, dry_run: bool, average_seconds: float | None = None,
-                 version: str | None = None) -> str:
+def status_reply(seen: int, evaluated: int, dry_run: bool, average_seconds: float | None = None,
+                 version: str | None = None, signups: tuple[int, int, bool] | None = None) -> str:
     accounts = 'account' if seen == 1 else 'accounts'
-    text = f'Today ({day.isoformat()} UTC): {seen} {accounts} seen, {evaluated} evaluated'
+    text = f'Last 24 h: {seen} {accounts} seen, {evaluated} evaluated'
     if average_seconds is not None:
         text += f' (avg {int(average_seconds + 0.5)} s)'
+    if signups is not None:
+        signups_seen, signups_evaluated, enabled = signups
+        text += (f'; suspicious signups{"" if enabled else " (off)"}: {signups_seen} seen, '
+                 f'{signups_evaluated} evaluated')
     if dry_run:
         text += ' / dry run'
     if version:

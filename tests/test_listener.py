@@ -1,7 +1,7 @@
 import threading
 import unittest
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from terminus import db
 from terminus.config import LiveFlag
@@ -77,8 +77,27 @@ class ListenerTest(unittest.TestCase):
         self.feed('usernames-stream', 'general', '@**Terminus** status')
         [(stream, topic, content)] = self.zulip.sent
         self.assertEqual((stream, topic), ('usernames-stream', 'general'))
-        today = datetime.now(timezone.utc).date().isoformat()
-        self.assertEqual(content, f'Today ({today} UTC): 1 account seen, 0 evaluated / dry run / version dev')
+        self.assertEqual(content, 'Last 24 h: 1 account seen, 0 evaluated / dry run / version dev')
+
+    def test_status_counts_the_last_24_hours(self):
+        now = datetime.now(timezone.utc)
+        self.db.add_sighting(db.WATCHER, 'old', 'Old', now - timedelta(hours=24, minutes=1), 's', 't', 1)
+        self.db.add_sighting(db.WATCHER, 'recent', 'Recent', now - timedelta(hours=23, minutes=59), 's', 't', 2)
+        self.feed('usernames-stream', 'general', '@**Terminus** status')
+        self.assertTrue(self.zulip.sent[0][2].startswith('Last 24 h: 1 account seen, 0 evaluated'))
+
+    def test_status_with_signups(self):
+        now = datetime.now(timezone.utc)
+        self.db.add_sighting(db.WATCHER, 'a', 'A', now, 's', 't', 1)
+        self.db.add_signup('s1', 'S1', now)
+        self.db.add_signup('s2', 'S2', now)
+        self.db.save_evaluation(Evaluation('s1', 'S1', 0.1, False, 'x', 'model.gguf', 'f' * 64, now, 8.0))
+        self.feed('usernames-stream', 'general', '@**Terminus** status')
+        self.assertNotIn('suspicious', self.zulip.sent[0][2])
+        self.listener.cfg = replace(self.cfg, susp_signups=LiveFlag('SUSP_SIGNUPS', value=True))
+        self.feed('usernames-stream', 'general', '@**Terminus** status')
+        self.assertIn('1 account seen, 0 evaluated (avg 8 s); suspicious signups: 2 seen, 1 evaluated / dry run',
+                      self.zulip.sent[1][2])
 
     def test_status_with_average(self):
         now = datetime.now(timezone.utc)
@@ -118,7 +137,8 @@ class ListenerTest(unittest.TestCase):
         self.assertEqual(self.lichess.lookups, [])
         self.assertEqual(self.zulip.reactions, [])
         self.assertIsNone(self.db.next_pending())
-        self.assertEqual(self.db.day_counts(datetime.fromtimestamp(m.timestamp, timezone.utc).date()), (1, 1))
+        seen_at = datetime.fromtimestamp(m.timestamp, timezone.utc)
+        self.assertEqual(self.db.counts(seen_at, seen_at + timedelta(seconds=1)), (1, 1))
 
     def test_explain_uncached_existing_account_is_queued(self):
         self.lichess.accounts['newname'] = CLOSED

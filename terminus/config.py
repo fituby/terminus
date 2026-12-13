@@ -44,10 +44,11 @@ class Secret:
 
 
 class LiveFlag:
-    def __init__(self, name: str, value: bool = True, path: Path | None = None):
+    def __init__(self, name: str, value: bool = True, path: Path | None = None, fallback: bool = True):
         self.name = name
         self.path = path
-        self._value = value
+        self.fallback = fallback
+        self._value = value if path is None else fallback
         self._stamp: tuple[int, int] | None = None
         self._problem: str | None = None
         self._lock = threading.Lock()
@@ -66,13 +67,14 @@ class LiveFlag:
                 if stamp == self._stamp:
                     return self._value
                 text = self.path.read_text(encoding='utf-8-sig').strip().lower()
-                value = text not in FALSE_WORDS
+                value = text in TRUE_WORDS if text in TRUE_WORDS | FALSE_WORDS else self.fallback
                 if text not in TRUE_WORDS | FALSE_WORDS:
-                    log.warning('%s_FILE contains %r, not 1 or 0: treating it as 1', self.name, text[:20])
+                    log.warning('%s_FILE contains %r, not 1 or 0: treating it as %d', self.name, text[:20],
+                                self.fallback)
             except OSError as e:
-                stamp, value, problem = None, True, str(e)
+                stamp, value, problem = None, self.fallback, str(e)
                 if problem != self._problem:
-                    log.warning('%s_FILE unreadable (%s): treating it as 1', self.name, e)
+                    log.warning('%s_FILE unreadable (%s): treating it as %d', self.name, e, self.fallback)
             if value != self._value:
                 log.warning('%s is now %d (from %s)', self.name, value, self.path)
             self._value, self._stamp, self._problem = value, stamp, problem
@@ -96,6 +98,9 @@ class Config:
     close_threshold: float
     suggest_close_threshold: float | None
     dry_run: LiveFlag
+    susp_signups: LiveFlag | None
+    susp_signups_topic: str
+    susp_signups_max_queue: int
     system_prompt: Secret
     model_url: str
     model_sha256: str
@@ -136,6 +141,8 @@ DEFAULTS = {
     'LICHESS_URL': 'https://lichess.org',
     'CLOSE_THRESHOLD': '0.98',
     'DRY_RUN': '1',
+    'SUSP_SIGNUPS': '0',
+    'SUSP_SIGNUPS_MAX_QUEUE': '200',
     'LLAMA_SERVER_BIN': 'llama-server',
     'LLAMA_SLOTS': '1',
     'LLAMA_CTX_PER_SLOT': '4096',
@@ -225,6 +232,23 @@ def load_config(env: Mapping[str, str]) -> Config:
         if not dry_run.get() and 'LICHESS_TOKEN' not in secrets:
             errors.append('LICHESS_TOKEN or LICHESS_TOKEN_FILE is required when DRY_RUN=0')
 
+    susp_raw = get('SUSP_SIGNUPS').lower()
+    if susp_raw not in TRUE_WORDS | FALSE_WORDS:
+        errors.append(f'SUSP_SIGNUPS must be 1 or 0, got {get("SUSP_SIGNUPS")!r}')
+    susp_signups = None
+    if get('SUSP_SIGNUPS_FILE'):
+        if env.get('SUSP_SIGNUPS', '').strip():
+            errors.append('set either SUSP_SIGNUPS or SUSP_SIGNUPS_FILE, not both')
+        susp_signups = LiveFlag('SUSP_SIGNUPS', path=Path(get('SUSP_SIGNUPS_FILE')), fallback=False)
+    elif susp_raw in TRUE_WORDS:
+        susp_signups = LiveFlag('SUSP_SIGNUPS', value=True)
+    if susp_signups is not None:
+        if not get('SUSP_SIGNUPS_TOPIC'):
+            errors.append('SUSP_SIGNUPS_TOPIC is required with SUSP_SIGNUPS or SUSP_SIGNUPS_FILE')
+        if 'LICHESS_TOKEN' not in secrets:
+            errors.append('LICHESS_TOKEN or LICHESS_TOKEN_FILE is required with SUSP_SIGNUPS or SUSP_SIGNUPS_FILE')
+    susp_max_queue = number('SUSP_SIGNUPS_MAX_QUEUE', int, 1)
+
     log_level = get('LOG_LEVEL').upper()
     if not isinstance(logging.getLevelName(log_level), int):
         errors.append(f'LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, got {get("LOG_LEVEL")!r}')
@@ -281,6 +305,9 @@ def load_config(env: Mapping[str, str]) -> Config:
         close_threshold=threshold,
         suggest_close_threshold=suggest_threshold,
         dry_run=dry_run,
+        susp_signups=susp_signups,
+        susp_signups_topic=get('SUSP_SIGNUPS_TOPIC'),
+        susp_signups_max_queue=susp_max_queue,
         system_prompt=secrets['SYSTEM_PROMPT'],
         model_url=model_url,
         model_sha256=model_sha256,

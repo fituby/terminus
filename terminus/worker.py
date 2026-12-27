@@ -205,8 +205,7 @@ class Worker:
 
     def post_signup(self, s: Sighting, ev: Evaluation) -> int | None:
         return self.zulip.send(self.cfg.watcher_stream, self.cfg.susp_signups_topic, explain_reply(
-            s.username, s.user_id, ev.found, ev.score, ev.close, self.cfg.close_threshold, self.cfg.lichess_url,
-            self.cfg.suggest_close_threshold))
+            s.username, s.user_id, ev.found, ev.score, ev.close, self.cfg.close_threshold, self.cfg.lichess_url))
 
     def suggest_close(self, s: Sighting, ev: Evaluation) -> None:
         account = self.lichess.account(s.user_id)

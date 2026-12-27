@@ -401,7 +401,7 @@ class WorkerTest(unittest.TestCase):
                                             '[BadName](https://lichess.org/@/badname?mod): '
                                             'Found: "bad word" — score: 99.0% :ban:')])
 
-    def test_signup_in_suggest_band_is_posted_with_thumbs_down(self):
+    def test_signup_in_suggest_band_is_posted(self):
         for dry_run in (False, True):
             with self.subTest(dry_run=dry_run):
                 self.db = Database(':memory:')
@@ -413,7 +413,7 @@ class WorkerTest(unittest.TestCase):
                 self.assertEqual(self.outcome(), (db.DONE, db.CLOSE_SUGGESTED, False))
                 self.assertEqual(self.zulip.sent, [('mod-notify', SIGNUPS_TOPIC,
                                                     '[Borderline](https://lichess.org/@/borderline?mod): '
-                                                    'Found: "maybe" — score: 97.5% :-1:')])
+                                                    'Found: "maybe" — score: 97.5%')])
         self.assertEqual(self.lichess.closed, [])
 
     def test_signup_already_closed_or_missing_posts_nothing(self):

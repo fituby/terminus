@@ -15,7 +15,7 @@ accounts whose names are clearly inappropriate.
   stream are evaluated too.
   - Score ≥ `CLOSE_THRESHOLD`: closes the account, adds the mod note and posts the result in `CLOSED_TOPIC`; in dry
     run it only posts the result with :ban: in `SUSP_SIGNUPS_TOPIC` (both in `WATCHER_STREAM`).
-  - Score ≥ `SUGGEST_CLOSE_THRESHOLD`: posts the result with :-1: in `SUSP_SIGNUPS_TOPIC`.
+  - Score ≥ `SUGGEST_CLOSE_THRESHOLD`: posts the result in `SUSP_SIGNUPS_TOPIC`.
   - If Watcher reports the name before the evaluation is finished, its message is handled as usual and nothing is
     posted for the signup. Each name is queued once, even if the stream repeats it. When
     more than `SUSP_SIGNUPS_MAX_QUEUE` signups wait, the oldest are skipped.
